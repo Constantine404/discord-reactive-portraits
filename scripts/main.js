@@ -158,24 +158,19 @@ function updateSpeakingState(discordId, isSpeaking) {
 }
 
 /**
- * หน้าต่างตั้งค่าด้วย ApplicationV2 (รองรับ Foundry V12 - V14)
+ * หน้าต่างตั้งค่าด้วย ApplicationV2 (ไม่ใช้ tag form ซ้อนกัน เพื่อป้องกันเบราว์เซอร์ Redirect URL)
  */
 class ReactiveConfigMenu extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     id: "discord-reactive-config",
-    tag: "form",
+    tag: "div",
     window: {
       title: "ตั้งค่าภาพ Discord Reactive PNG",
       icon: "fas fa-microphone",
       resizable: true
     },
     position: {
-      width: 740,
-      height: "auto"
-    },
-    form: {
-      handler: ReactiveConfigMenu.onSubmit,
-      closeOnSubmit: true
+      width: 740
     }
   };
 
@@ -201,7 +196,7 @@ class ReactiveConfigMenu extends ApplicationV2 {
       <div id="reactive-rows-container"></div>
       <div class="reactive-config-footer">
         <button type="button" id="add-reactive-row"><i class="fas fa-plus"></i> เพิ่มตัวละคร</button>
-        <button type="submit"><i class="fas fa-save"></i> บันทึกการตั้งค่า</button>
+        <button type="button" id="save-reactive-config"><i class="fas fa-save"></i> บันทึกการตั้งค่า</button>
       </div>
     `;
 
@@ -243,29 +238,39 @@ class ReactiveConfigMenu extends ApplicationV2 {
     mappings.forEach(m => addRow(m));
     wrapper.querySelector("#add-reactive-row").addEventListener("click", () => addRow());
 
+    // จัดการปุ่มบันทึกด้วย JavaScript โดยตรง ไม่พึ่งพา Form Submit
+    wrapper.querySelector("#save-reactive-config").addEventListener("click", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      try {
+        const rows = wrapper.querySelectorAll(".reactive-data-row");
+        const newMappings = [];
+
+        rows.forEach((row) => {
+          const discordId = row.querySelector('input[name="discordId"]').value.trim();
+          const name = row.querySelector('input[name="name"]').value.trim();
+          const idleImg = row.querySelector('input[name="idleImg"]').value.trim();
+          const talkingImg = row.querySelector('input[name="talkingImg"]').value.trim();
+
+          if (discordId && idleImg) {
+            newMappings.push({ discordId, name, idleImg, talkingImg });
+          }
+        });
+
+        await game.settings.set(MODULE_ID, "mappings", newMappings);
+        ui.notifications.info("บันทึกการตั้งค่า Discord Reactive Portraits เรียบร้อยแล้ว");
+        this.close();
+      } catch (err) {
+        console.error(`${MODULE_ID} | บันทึกไม่สำเร็จ:`, err);
+        ui.notifications.error(`บันทึกไม่สำเร็จ: ${err.message}`);
+      }
+    });
+
     return wrapper;
   }
 
   _replaceHTML(result, content) {
     content.replaceChildren(result);
-  }
-
-  static async onSubmit(event, form) {
-    const rows = form.querySelectorAll(".reactive-data-row");
-    const newMappings = [];
-
-    rows.forEach((row) => {
-      const discordId = row.querySelector('input[name="discordId"]').value.trim();
-      const name = row.querySelector('input[name="name"]').value.trim();
-      const idleImg = row.querySelector('input[name="idleImg"]').value.trim();
-      const talkingImg = row.querySelector('input[name="talkingImg"]').value.trim();
-
-      if (discordId && idleImg) {
-        newMappings.push({ discordId, name, idleImg, talkingImg });
-      }
-    });
-
-    await game.settings.set(MODULE_ID, "mappings", newMappings);
-    ui.notifications.info("บันทึกการตั้งค่า Discord Reactive Portraits เรียบร้อยแล้ว");
   }
 }
