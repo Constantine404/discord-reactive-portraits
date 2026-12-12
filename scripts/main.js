@@ -4,7 +4,9 @@ let wsConnection = null;
 
 // รองรับ FilePicker ทั้ง Foundry V12 และ V13+
 const FoundryFilePicker = foundry?.applications?.apps?.FilePicker?.implementation ?? FilePicker;
-const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+const { ApplicationV2 } = foundry.applications.api;
+const RECONNECT_DELAY = 5000;
+let reconnectTimer = null;
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "wsUrl", {
@@ -49,7 +51,7 @@ Hooks.once("ready", () => {
     renderReactiveOverlay();
 
     game.socket.on(`module.${MODULE_ID}`, (payload) => {
-      if (payload?.type === "SPEAKING_UPDATE") {
+      if (isSpeakingUpdate(payload)) {
         updateSpeakingState(payload.discordId, payload.speaking);
       }
     });
@@ -63,25 +65,32 @@ Hooks.once("ready", () => {
 });
 
 function connectDiscordBridge() {
-  try {
-    if (wsConnection) {
-      wsConnection.close();
-      wsConnection = null;
-    }
+  if (!game.user.isGM) return;
 
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
+  const previousConnection = wsConnection;
+  wsConnection = null;
+  previousConnection?.close();
+
+  try {
     const url = game.settings.get(MODULE_ID, "wsUrl");
     if (!url) return;
 
-    wsConnection = new WebSocket(url);
+    const connection = new WebSocket(url);
+    wsConnection = connection;
 
-    wsConnection.onopen = () => {
+    connection.onopen = () => {
       console.log(`${MODULE_ID} | เชื่อมต่อ Discord Voice Bridge สำเร็จ`);
     };
 
-    wsConnection.onmessage = (event) => {
+    connection.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data.type === "SPEAKING_UPDATE") {
+        if (isSpeakingUpdate(data)) {
           updateSpeakingState(data.discordId, data.speaking);
           game.socket.emit(`module.${MODULE_ID}`, data);
         }
@@ -90,18 +99,30 @@ function connectDiscordBridge() {
       }
     };
 
-    wsConnection.onerror = (err) => {
+    connection.onerror = (err) => {
       console.warn(`${MODULE_ID} | ไม่สามารถเชื่อมต่อ WebSocket ได้:`, err);
     };
 
-    wsConnection.onclose = () => {
-      setTimeout(() => {
-        if (game.user.isGM) connectDiscordBridge();
-      }, 5000);
+    connection.onclose = () => {
+      if (wsConnection !== connection) return;
+      wsConnection = null;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connectDiscordBridge();
+      }, RECONNECT_DELAY);
     };
   } catch (err) {
     console.error(`${MODULE_ID} | WebSocket URL ไม่ถูกต้องหรือถูกบล็อก:`, err);
   }
+}
+
+function isSpeakingUpdate(payload) {
+  return payload !== null
+    && typeof payload === "object"
+    && payload.type === "SPEAKING_UPDATE"
+    && typeof payload.discordId === "string"
+    && payload.discordId.trim().length > 0
+    && typeof payload.speaking === "boolean";
 }
 
 function renderReactiveOverlay() {
@@ -143,7 +164,9 @@ function updateSpeakingState(discordId, isSpeaking) {
 
   const mappings = game.settings.get(MODULE_ID, "mappings") || [];
   const config = mappings.find(m => m.discordId === discordId);
-  const card = document.querySelector(`.reactive-portrait-card[data-discord-id="${discordId}"]`);
+  const container = document.getElementById("discord-reactive-overlay");
+  const card = [...(container?.querySelectorAll(".reactive-portrait-card") || [])]
+    .find(element => element.dataset.discordId === discordId);
 
   if (!card || !config) return;
 
@@ -205,19 +228,31 @@ class ReactiveConfigMenu extends ApplicationV2 {
     const addRow = (data = { discordId: "", name: "", idleImg: "", talkingImg: "" }) => {
       const row = document.createElement("div");
       row.className = "reactive-config-row reactive-data-row";
-      row.innerHTML = `
-        <input type="text" name="discordId" placeholder="เช่น 123456789012345678" value="${data.discordId || ""}" />
-        <input type="text" name="name" placeholder="ชื่อแสดงผล" value="${data.name || ""}" />
-        <div class="reactive-file-group">
-          <input type="text" name="idleImg" placeholder="path/idle.png" value="${data.idleImg || ""}" />
-          <button type="button" class="pick-file" data-target="idleImg" title="เลือกไฟล์"><i class="fas fa-file-import"></i></button>
-        </div>
-        <div class="reactive-file-group">
-          <input type="text" name="talkingImg" placeholder="path/talk.png" value="${data.talkingImg || ""}" />
-          <button type="button" class="pick-file" data-target="talkingImg" title="เลือกไฟล์"><i class="fas fa-file-import"></i></button>
-        </div>
-        <button type="button" class="remove-row" title="ลบแถว"><i class="fas fa-trash"></i></button>
-      `;
+      const createInput = (name, placeholder, value) => {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.name = name;
+        input.placeholder = placeholder;
+        input.value = typeof value === "string" ? value : "";
+        return input;
+      };
+      const createFileGroup = (name, placeholder, value) => {
+        const group = document.createElement("div");
+        group.className = "reactive-file-group";
+        group.append(
+          createInput(name, placeholder, value),
+          createButton("pick-file", "เลือกไฟล์", "fas fa-file-import", { target: name })
+        );
+        return group;
+      };
+
+      row.append(
+        createInput("discordId", "เช่น 123456789012345678", data.discordId),
+        createInput("name", "ชื่อแสดงผล", data.name),
+        createFileGroup("idleImg", "path/idle.png", data.idleImg),
+        createFileGroup("talkingImg", "path/talk.png", data.talkingImg),
+        createButton("remove-row", "ลบแถว", "fas fa-trash")
+      );
 
       row.querySelectorAll(".pick-file").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -233,6 +268,18 @@ class ReactiveConfigMenu extends ApplicationV2 {
 
       row.querySelector(".remove-row").addEventListener("click", () => row.remove());
       rowsContainer.appendChild(row);
+    };
+
+    const createButton = (className, title, iconClass, dataset = {}) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = className;
+      button.title = title;
+      Object.assign(button.dataset, dataset);
+      const icon = document.createElement("i");
+      icon.className = iconClass;
+      button.appendChild(icon);
+      return button;
     };
 
     mappings.forEach(m => addRow(m));
