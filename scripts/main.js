@@ -13,6 +13,7 @@ const DEFAULT_OVERLAY_LAYOUT = {
   imageWidth: 110,
   imageHeight: 110
 };
+const DEFAULT_PORTRAIT_GAP = 14;
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "wsUrl", {
@@ -58,6 +59,15 @@ Hooks.once("init", () => {
     hint: "กำหนดระยะจากขอบจอและขนาดของภาพตัวละคร",
     icon: "fas fa-up-down-left-right",
     type: OverlayLayoutMenu,
+    restricted: true
+  });
+
+  game.settings.registerMenu(MODULE_ID, "portraitLayoutMenu", {
+    name: "ตั้งค่าตำแหน่งและเลเยอร์แยกตามภาพ",
+    label: "จัดตำแหน่ง/ขนาด/เลเยอร์รายภาพ",
+    hint: "กำหนดพิกัด ขนาด และลำดับชั้นของภาพแต่ละตัว",
+    icon: "fas fa-layer-group",
+    type: PortraitLayoutMenu,
     restricted: true
   });
 });
@@ -164,6 +174,14 @@ function renderReactiveOverlay() {
     card.className = `reactive-portrait-card ${isSpeaking ? "speaking" : ""}`;
     card.dataset.discordId = item.discordId;
 
+    if (item.portraitLayout) {
+      if (isValidPortraitLayout(item.portraitLayout)) {
+        applyPortraitLayout(card, item.portraitLayout);
+      } else {
+        console.warn(`${MODULE_ID} | ข้ามค่า layout ที่ไม่ถูกต้องสำหรับ Discord ID ${item.discordId}`);
+      }
+    }
+
     const img = document.createElement("img");
     img.src = (isSpeaking && item.talkingImg) ? item.talkingImg : item.idleImg;
     card.appendChild(img);
@@ -218,6 +236,30 @@ function applyOverlayLayout() {
   container.style.bottom = `${layout.bottomOffset}px`;
   container.style.setProperty("--reactive-portrait-width", `${layout.imageWidth}px`);
   container.style.setProperty("--reactive-portrait-height", `${layout.imageHeight}px`);
+  container.style.setProperty("--reactive-portrait-gap", `${DEFAULT_PORTRAIT_GAP}px`);
+}
+
+function isValidPortraitLayout(layout) {
+  return layout !== null
+    && typeof layout === "object"
+    && Number.isSafeInteger(layout.left)
+    && layout.left >= 0
+    && Number.isSafeInteger(layout.bottom)
+    && layout.bottom >= 0
+    && Number.isSafeInteger(layout.width)
+    && layout.width >= 1
+    && Number.isSafeInteger(layout.height)
+    && layout.height >= 1
+    && Number.isSafeInteger(layout.zIndex);
+}
+
+function applyPortraitLayout(card, layout) {
+  card.style.position = "fixed";
+  card.style.left = `${layout.left}px`;
+  card.style.bottom = `${layout.bottom}px`;
+  card.style.zIndex = String(layout.zIndex);
+  card.style.setProperty("--reactive-portrait-width", `${layout.width}px`);
+  card.style.setProperty("--reactive-portrait-height", `${layout.height}px`);
 }
 
 function updateSpeakingState(discordId, isSpeaking) {
@@ -322,6 +364,156 @@ class OverlayLayoutMenu extends ApplicationV2 {
   }
 }
 
+class PortraitLayoutMenu extends ApplicationV2 {
+  static DEFAULT_OPTIONS = {
+    id: "discord-reactive-portrait-layout-config",
+    tag: "div",
+    window: {
+      title: "ตำแหน่ง ขนาด และเลเยอร์รายภาพ",
+      icon: "fas fa-layer-group",
+      resizable: true
+    },
+    position: {
+      width: 720
+    }
+  };
+
+  async _renderHTML() {
+    const mappings = foundry.utils.deepClone(game.settings.get(MODULE_ID, "mappings") || []);
+    const overlayLayout = getOverlayLayout();
+    const wrapper = document.createElement("div");
+    wrapper.className = "reactive-portrait-layout-config";
+    wrapper.innerHTML = `
+      <p>กำหนดพิกัดจากขอบซ้าย/ล่าง ขนาดภาพ และ z-index แยกแต่ละตัว ค่า z-index ที่สูงกว่าจะอยู่ด้านหน้า</p>
+      <div id="reactive-portrait-layout-rows"></div>
+      <div class="reactive-layout-footer">
+        <button type="button" id="save-reactive-portrait-layout"><i class="fas fa-save"></i> บันทึก</button>
+      </div>
+    `;
+
+    const rowsContainer = wrapper.querySelector("#reactive-portrait-layout-rows");
+    if (mappings.length === 0) {
+      const empty = document.createElement("p");
+      empty.textContent = "ยังไม่มีภาพตัวละคร กรุณาเพิ่ม Discord ID และภาพในเมนูจัดการภาพก่อน";
+      rowsContainer.appendChild(empty);
+    }
+
+    mappings.forEach((mapping, index) => {
+      const isCustom = isValidPortraitLayout(mapping.portraitLayout);
+      if (mapping.portraitLayout && !isCustom) {
+        console.warn(`${MODULE_ID} | ข้ามค่า layout ที่ไม่ถูกต้องสำหรับ Discord ID ${mapping.discordId}`);
+      }
+
+      const autoIndex = mappings
+        .slice(0, index)
+        .filter(item => !isValidPortraitLayout(item.portraitLayout))
+        .length;
+      const defaultValues = {
+        left: overlayLayout.leftOffset + autoIndex * (overlayLayout.imageWidth + DEFAULT_PORTRAIT_GAP),
+        bottom: overlayLayout.bottomOffset,
+        width: overlayLayout.imageWidth,
+        height: overlayLayout.imageHeight,
+        zIndex: 0
+      };
+      const values = isCustom ? mapping.portraitLayout : defaultValues;
+      const row = document.createElement("section");
+      row.className = "reactive-portrait-layout-row";
+      row.dataset.index = String(index);
+
+      const heading = document.createElement("h3");
+      heading.textContent = mapping.name
+        ? `${mapping.name} (${mapping.discordId})`
+        : mapping.discordId;
+      row.appendChild(heading);
+
+      const toggleLabel = document.createElement("label");
+      toggleLabel.className = "reactive-portrait-layout-toggle";
+      const toggle = document.createElement("input");
+      toggle.type = "checkbox";
+      toggle.checked = isCustom;
+      toggleLabel.append(toggle, document.createTextNode(" ใช้ตำแหน่งและขนาดเฉพาะภาพนี้"));
+      row.appendChild(toggleLabel);
+
+      const fields = document.createElement("div");
+      fields.className = "reactive-portrait-layout-fields";
+      const controls = {};
+      const definitions = [
+        { key: "left", label: "จากซ้าย (px)", min: 0 },
+        { key: "bottom", label: "จากล่าง (px)", min: 0 },
+        { key: "width", label: "กว้าง (px)", min: 1 },
+        { key: "height", label: "สูง (px)", min: 1 },
+        { key: "zIndex", label: "z-index", min: null }
+      ];
+
+      for (const definition of definitions) {
+        const label = document.createElement("label");
+        label.textContent = definition.label;
+        const input = document.createElement("input");
+        input.type = "number";
+        input.step = "1";
+        if (definition.min !== null) input.min = String(definition.min);
+        input.value = String(values[definition.key]);
+        input.disabled = !isCustom;
+        input.dataset.layoutField = definition.key;
+        label.appendChild(input);
+        fields.appendChild(label);
+        controls[definition.key] = input;
+      }
+      row.appendChild(fields);
+
+      toggle.addEventListener("change", () => {
+        for (const input of Object.values(controls)) {
+          input.disabled = !toggle.checked;
+        }
+      });
+
+      rowsContainer.appendChild(row);
+    });
+
+    wrapper.querySelector("#save-reactive-portrait-layout").addEventListener("click", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      for (const row of rowsContainer.querySelectorAll(".reactive-portrait-layout-row")) {
+        const index = Number(row.dataset.index);
+        const mapping = mappings[index];
+        const toggle = row.querySelector('input[type="checkbox"]');
+
+        if (!toggle.checked) {
+          delete mapping.portraitLayout;
+          continue;
+        }
+
+        const portraitLayout = {};
+        for (const input of row.querySelectorAll("[data-layout-field]")) {
+          portraitLayout[input.dataset.layoutField] = input.value.trim() === "" ? NaN : Number(input.value);
+        }
+
+        if (!isValidPortraitLayout(portraitLayout)) {
+          ui.notifications.warn(`ตรวจสอบตำแหน่ง ขนาด และ z-index ของ ${mapping.name || mapping.discordId}`);
+          return;
+        }
+        mapping.portraitLayout = portraitLayout;
+      }
+
+      try {
+        await game.settings.set(MODULE_ID, "mappings", mappings);
+        ui.notifications.info("บันทึกตำแหน่ง ขนาด และเลเยอร์รายภาพเรียบร้อยแล้ว");
+        this.close();
+      } catch (err) {
+        console.error(`${MODULE_ID} | บันทึก layout รายภาพไม่สำเร็จ:`, err);
+        ui.notifications.error(`บันทึกไม่สำเร็จ: ${err.message}`);
+      }
+    });
+
+    return wrapper;
+  }
+
+  _replaceHTML(result, content) {
+    content.replaceChildren(result);
+  }
+}
+
 /**
  * หน้าต่างตั้งค่าด้วย ApplicationV2 (ไม่ใช้ tag form ซ้อนกัน เพื่อป้องกันเบราว์เซอร์ Redirect URL)
  */
@@ -367,9 +559,10 @@ class ReactiveConfigMenu extends ApplicationV2 {
 
     const rowsContainer = wrapper.querySelector("#reactive-rows-container");
 
-    const addRow = (data = { discordId: "", name: "", idleImg: "", talkingImg: "" }) => {
+    const addRow = (data = { discordId: "", name: "", idleImg: "", talkingImg: "" }, originalIndex = null) => {
       const row = document.createElement("div");
       row.className = "reactive-config-row reactive-data-row";
+      row.dataset.originalIndex = originalIndex === null ? "" : String(originalIndex);
       const createInput = (name, placeholder, value) => {
         const input = document.createElement("input");
         input.type = "text";
@@ -424,7 +617,7 @@ class ReactiveConfigMenu extends ApplicationV2 {
       return button;
     };
 
-    mappings.forEach(m => addRow(m));
+    mappings.forEach((mapping, index) => addRow(mapping, index));
     wrapper.querySelector("#add-reactive-row").addEventListener("click", () => addRow());
 
     // จัดการปุ่มบันทึกด้วย JavaScript โดยตรง ไม่พึ่งพา Form Submit
@@ -443,7 +636,12 @@ class ReactiveConfigMenu extends ApplicationV2 {
           const talkingImg = row.querySelector('input[name="talkingImg"]').value.trim();
 
           if (discordId && idleImg) {
-            newMappings.push({ discordId, name, idleImg, talkingImg });
+            const mapping = { discordId, name, idleImg, talkingImg };
+            const originalIndex = row.dataset.originalIndex;
+            if (originalIndex !== "" && mappings[Number(originalIndex)]?.portraitLayout) {
+              mapping.portraitLayout = foundry.utils.deepClone(mappings[Number(originalIndex)].portraitLayout);
+            }
+            newMappings.push(mapping);
           }
         });
 

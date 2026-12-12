@@ -31,11 +31,12 @@ Show mapped PNG portraits in Foundry VTT and animate them when their linked Disc
 2. ตั้งค่า **Discord Bridge WebSocket URL** ให้ตรงกับ WebSocket Server (ค่าเริ่มต้นคือ `ws://localhost:8765`)
 3. เปิดเมนู **จัดการภาพ PNG และ Discord ID**
 4. เพิ่ม Discord User ID, ชื่อตัวละคร (ไม่บังคับ), ภาพ Idle และภาพ Talking (ไม่บังคับ) แล้วบันทึก
-5. เปิดเมนู **ปรับตำแหน่งและขนาดภาพ** เพื่อกำหนดระยะจากขอบซ้าย/ขอบล่าง และความกว้าง/ความสูงของภาพเป็นพิกเซล การตั้งค่านี้ใช้กับภาพทุกตัวและมีผลกับผู้เล่นทุกคนทันทีหลังบันทึก
+5. เปิดเมนู **ปรับตำแหน่งและขนาดภาพ** เพื่อกำหนดตำแหน่งและขนาดเริ่มต้นของกลุ่มภาพ
+6. หากต้องการกำหนดแยกแต่ละตัว เปิดเมนู **จัดตำแหน่ง/ขนาด/เลเยอร์รายภาพ** แล้วเลือกใช้ตำแหน่งเฉพาะ ป้อนพิกัดจากขอบซ้าย/ล่าง ขนาดภาพ และ z-index (ค่ามากจะแสดงอยู่ด้านหน้า) ภาพที่ไม่ได้เปิดใช้ตำแหน่งเฉพาะจะยังใช้ค่าเริ่มต้นของกลุ่ม
 
 หา Discord User ID ได้โดยเปิด **Discord Settings → Advanced → Developer Mode** จากนั้นคลิกขวาที่ผู้ใช้แล้วเลือก **Copy User ID** ภาพ Idle เป็นข้อมูลที่ต้องระบุ ส่วนภาพ Talking ที่เว้นว่างไว้จะใช้ภาพ Idle แทน
 
-การตั้งค่ารูปภาพ, Discord ID, ตำแหน่ง และขนาด เป็นการตั้งค่าระดับ World ผู้เล่นทุกคนใน World จะเห็นภาพและสถานะที่ GM กำหนด
+การตั้งค่ารูปภาพ, Discord ID, ตำแหน่ง, ขนาด และเลเยอร์ เป็นการตั้งค่าระดับ World ผู้เล่นทุกคนใน World จะเห็นภาพและสถานะที่ GM กำหนด
 
 ### โปรโตคอล WebSocket
 
@@ -97,11 +98,12 @@ For manual installation, download `module.zip` from [GitHub Releases](https://gi
 2. Set **Discord Bridge WebSocket URL** to the address of your WebSocket server (default: `ws://localhost:8765`).
 3. Open **Manage PNG Images and Discord IDs**.
 4. Add a Discord User ID, an optional character name, an idle image, and an optional talking image, then save.
-5. Open **ปรับตำแหน่งและขนาดภาพ** (Adjust Portrait Position and Size) to set the left/bottom offsets and portrait width/height in pixels. These layout settings apply to all portraits and update for all players as soon as they are saved.
+5. Open **ปรับตำแหน่งและขนาดภาพ** (Adjust Portrait Position and Size) to set the default group position and image size.
+6. To configure portraits independently, open **จัดตำแหน่ง/ขนาด/เลเยอร์รายภาพ** (Set Per-Portrait Position/Size/Layer), enable custom layout for each portrait, then set its left/bottom screen coordinates, size, and z-index. Higher z-index values appear in front. Portraits without a custom layout keep using the group defaults.
 
 To find a Discord User ID, enable **Developer Mode** under **Discord Settings → Advanced**, then right-click the user and choose **Copy User ID**. An idle image is required. If no talking image is provided, the idle image remains visible while the speaking animation is applied.
 
-Portrait mappings and layout are stored at the World level, so the GM-configured images, position, size, and speaking states are shared with all players in that World.
+Portrait mappings and layout are stored at the World level, so the GM-configured images, per-portrait position, size, layer, and speaking states are shared with all players in that World.
 
 ### WebSocket Protocol
 
