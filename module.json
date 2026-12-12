@@ -2,7 +2,7 @@
   "id": "discord-reactive-portraits",
   "title": "Discord Reactive PNG Portraits",
   "description": "แสดงภาพ PNG ตัวละครที่ขยับและเปลี่ยนรูปตามเสียงพูดใน Discord",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "compatibility": {
     "minimum": "12",
     "verified": "13",
