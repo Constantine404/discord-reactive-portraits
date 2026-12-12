@@ -10,7 +10,7 @@
   pointer-events: none;
 }
 
-.reactive-portrait-card {
+#discord-reactive-overlay .reactive-portrait-card {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -18,7 +18,7 @@
   filter: brightness(0.6);
 }
 
-.reactive-portrait-card img {
+#discord-reactive-overlay .reactive-portrait-card img {
   width: 110px;
   height: 110px;
   object-fit: contain;
@@ -26,7 +26,7 @@
   border-radius: 8px;
 }
 
-.reactive-portrait-name {
+#discord-reactive-overlay .reactive-portrait-name {
   margin-top: 4px;
   padding: 2px 8px;
   background: rgba(0, 0, 0, 0.75);
@@ -36,8 +36,7 @@
   text-shadow: 1px 1px 2px #000;
 }
 
-/* สถานะเมื่อกำลังพูด */
-.reactive-portrait-card.speaking {
+#discord-reactive-overlay .reactive-portrait-card.speaking {
   filter: brightness(1.08) drop-shadow(0 0 10px rgba(87, 242, 135, 0.85));
   animation: reactive-bounce 0.35s ease;
 }
@@ -48,15 +47,30 @@
   100% { transform: translateY(-4px) scale(1.02); }
 }
 
-/* สไตล์หน้าต่างตั้งค่า */
-.reactive-config-row {
+/* จำกัดสไตล์เฉพาะหน้าต่างตั้งค่าของโมดูล */
+#discord-reactive-config .reactive-config-body {
+  padding: 12px;
+}
+
+#discord-reactive-config .reactive-config-header {
+  font-weight: bold;
+}
+
+#discord-reactive-config .reactive-config-row {
   display: grid;
   grid-template-columns: 1.2fr 1fr 1.5fr 1.5fr 36px;
   gap: 6px;
   align-items: center;
   margin-bottom: 8px;
 }
-.reactive-file-group {
+
+#discord-reactive-config .reactive-file-group {
   display: flex;
   gap: 4px;
+}
+
+#discord-reactive-config .reactive-config-footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
 }

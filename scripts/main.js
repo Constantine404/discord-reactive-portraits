@@ -2,8 +2,11 @@ const MODULE_ID = "discord-reactive-portraits";
 const speakingUsers = new Set();
 let wsConnection = null;
 
+// รองรับ FilePicker ทั้ง Foundry V12 และ V13+
+const FoundryFilePicker = foundry?.applications?.apps?.FilePicker?.implementation ?? FilePicker;
+const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+
 Hooks.once("init", () => {
-  // เก็บ URL ของ WebSocket Bridge
   game.settings.register(MODULE_ID, "wsUrl", {
     name: "Discord Bridge WebSocket URL",
     hint: "URL สำหรับเชื่อมต่อกับสคริปต์ Discord Bot (ค่าเริ่มต้น: ws://localhost:8765)",
@@ -16,7 +19,6 @@ Hooks.once("init", () => {
     }
   });
 
-  // เก็บข้อมูลการจับคู่ Discord User ID กับไฟล์ PNG
   game.settings.register(MODULE_ID, "mappings", {
     scope: "world",
     config: false,
@@ -25,7 +27,6 @@ Hooks.once("init", () => {
     onChange: () => renderReactiveOverlay()
   });
 
-  // เมนูตั้งค่าภาพ PNG ในหน้า Module Settings
   game.settings.registerMenu(MODULE_ID, "configMenu", {
     name: "ตั้งค่าภาพตัวละคร (Discord Reactive PNG)",
     label: "จัดการภาพ PNG และ Discord ID",
@@ -37,65 +38,72 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", () => {
-  // สร้าง Container บนหน้าจอ
-  const container = document.createElement("div");
-  container.id = "discord-reactive-overlay";
-  document.body.appendChild(container);
-
-  renderReactiveOverlay();
-
-  // รับสถานะเสียงพูดที่กระจายมาจากเครื่อง GM
-  game.socket.on(`module.${MODULE_ID}`, (payload) => {
-    if (payload.type === "SPEAKING_UPDATE") {
-      updateSpeakingState(payload.discordId, payload.speaking);
+  try {
+    let container = document.getElementById("discord-reactive-overlay");
+    if (!container) {
+      container = document.createElement("div");
+      container.id = "discord-reactive-overlay";
+      document.body.appendChild(container);
     }
-  });
 
-  // ให้เครื่อง GM เป็นตัวเชื่อมต่อกับ Discord Bot
-  if (game.user.isGM) {
-    connectDiscordBridge();
+    renderReactiveOverlay();
+
+    game.socket.on(`module.${MODULE_ID}`, (payload) => {
+      if (payload?.type === "SPEAKING_UPDATE") {
+        updateSpeakingState(payload.discordId, payload.speaking);
+      }
+    });
+
+    if (game.user.isGM) {
+      connectDiscordBridge();
+    }
+  } catch (err) {
+    console.error(`${MODULE_ID} | เกิดข้อผิดพลาดขณะเริ่มต้นโมดูล:`, err);
   }
 });
 
-/**
- * เชื่อมต่อ WebSocket ไปยังสคริปต์ Discord Bot (รันเฉพาะเครื่อง GM)
- */
 function connectDiscordBridge() {
-  if (wsConnection) {
-    wsConnection.close();
-  }
-
-  const url = game.settings.get(MODULE_ID, "wsUrl");
-  wsConnection = new WebSocket(url);
-
-  wsConnection.onopen = () => {
-    console.log(`${MODULE_ID} | เชื่อมต่อ Discord Voice Bridge สำเร็จ`);
-  };
-
-  wsConnection.onmessage = (event) => {
-    try {
-      const data = JSON.parse(event.data);
-      if (data.type === "SPEAKING_UPDATE") {
-        // อัปเดตหน้าจอ GM และส่งต่อให้ผู้เล่นทุกคน
-        updateSpeakingState(data.discordId, data.speaking);
-        game.socket.emit(`module.${MODULE_ID}`, data);
-      }
-    } catch (err) {
-      console.error(`${MODULE_ID} | อ่านข้อมูลจาก Bridge ไม่สำเร็จ:`, err);
+  try {
+    if (wsConnection) {
+      wsConnection.close();
+      wsConnection = null;
     }
-  };
 
-  wsConnection.onclose = () => {
-    // ลองเชื่อมต่อใหม่ทุก 5 วินาทีหากหลุด
-    setTimeout(() => {
-      if (game.user.isGM) connectDiscordBridge();
-    }, 5000);
-  };
+    const url = game.settings.get(MODULE_ID, "wsUrl");
+    if (!url) return;
+
+    wsConnection = new WebSocket(url);
+
+    wsConnection.onopen = () => {
+      console.log(`${MODULE_ID} | เชื่อมต่อ Discord Voice Bridge สำเร็จ`);
+    };
+
+    wsConnection.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === "SPEAKING_UPDATE") {
+          updateSpeakingState(data.discordId, data.speaking);
+          game.socket.emit(`module.${MODULE_ID}`, data);
+        }
+      } catch (err) {
+        console.error(`${MODULE_ID} | อ่านข้อมูลจาก Bridge ไม่สำเร็จ:`, err);
+      }
+    };
+
+    wsConnection.onerror = (err) => {
+      console.warn(`${MODULE_ID} | ไม่สามารถเชื่อมต่อ WebSocket ได้:`, err);
+    };
+
+    wsConnection.onclose = () => {
+      setTimeout(() => {
+        if (game.user.isGM) connectDiscordBridge();
+      }, 5000);
+    };
+  } catch (err) {
+    console.error(`${MODULE_ID} | WebSocket URL ไม่ถูกต้องหรือถูกบล็อก:`, err);
+  }
 }
 
-/**
- * วาดภาพ PNG ทั้งหมดลงบนหน้าจอ
- */
 function renderReactiveOverlay() {
   const container = document.getElementById("discord-reactive-overlay");
   if (!container) return;
@@ -113,7 +121,6 @@ function renderReactiveOverlay() {
 
     const img = document.createElement("img");
     img.src = (isSpeaking && item.talkingImg) ? item.talkingImg : item.idleImg;
-
     card.appendChild(img);
 
     if (item.name) {
@@ -127,9 +134,6 @@ function renderReactiveOverlay() {
   }
 }
 
-/**
- * สลับรูปภาพและแอนิเมชันเมื่อมีคนเริ่มพูดหรือหยุดพูด
- */
 function updateSpeakingState(discordId, isSpeaking) {
   if (isSpeaking) {
     speakingUsers.add(discordId);
@@ -154,31 +158,40 @@ function updateSpeakingState(discordId, isSpeaking) {
 }
 
 /**
- * หน้าต่าง UI สำหรับให้ GM เลือกไฟล์ PNG และใส่ Discord ID
+ * หน้าต่างตั้งค่าด้วย ApplicationV2 (รองรับ Foundry V12 - V14)
  */
-class ReactiveConfigMenu extends FormApplication {
-  static get defaultOptions() {
-    return foundry.utils.mergeObject(super.defaultOptions, {
-      id: "discord-reactive-config",
+class ReactiveConfigMenu extends ApplicationV2 {
+  static DEFAULT_OPTIONS = {
+    id: "discord-reactive-config",
+    tag: "form",
+    window: {
       title: "ตั้งค่าภาพ Discord Reactive PNG",
-      width: 720,
-      height: "auto",
+      icon: "fas fa-microphone",
+      resizable: true
+    },
+    position: {
+      width: 740,
+      height: "auto"
+    },
+    form: {
+      handler: ReactiveConfigMenu.onSubmit,
       closeOnSubmit: true
-    });
-  }
+    }
+  };
 
-  async _renderInner() {
+  async _renderHTML() {
     const mappings = foundry.utils.deepClone(game.settings.get(MODULE_ID, "mappings") || []);
     if (mappings.length === 0) {
       mappings.push({ discordId: "", name: "", idleImg: "", talkingImg: "" });
     }
 
-    const form = document.createElement("form");
-    form.innerHTML = `
+    const wrapper = document.createElement("div");
+    wrapper.className = "reactive-config-body";
+    wrapper.innerHTML = `
       <p style="margin-bottom: 10px;">
         <strong>วิธีหา Discord User ID:</strong> เปิด Discord Settings &gt; Advanced &gt; เปิด <em>Developer Mode</em> จากนั้นคลิกขวาที่ชื่อผู้เล่นแล้วเลือก <em>Copy User ID</em>
       </p>
-      <div class="reactive-config-row" style="font-weight: bold;">
+      <div class="reactive-config-row reactive-config-header">
         <div>Discord User ID</div>
         <div>ชื่อตัวละคร</div>
         <div>ภาพตอนเงียบ (Idle PNG)</div>
@@ -186,17 +199,17 @@ class ReactiveConfigMenu extends FormApplication {
         <div></div>
       </div>
       <div id="reactive-rows-container"></div>
-      <div style="display: flex; justify-content: space-between; margin-top: 12px;">
+      <div class="reactive-config-footer">
         <button type="button" id="add-reactive-row"><i class="fas fa-plus"></i> เพิ่มตัวละคร</button>
         <button type="submit"><i class="fas fa-save"></i> บันทึกการตั้งค่า</button>
       </div>
     `;
 
-    const rowsContainer = form.querySelector("#reactive-rows-container");
+    const rowsContainer = wrapper.querySelector("#reactive-rows-container");
 
     const addRow = (data = { discordId: "", name: "", idleImg: "", talkingImg: "" }) => {
       const row = document.createElement("div");
-      row.className = "reactive-config-row";
+      row.className = "reactive-config-row reactive-data-row";
       row.innerHTML = `
         <input type="text" name="discordId" placeholder="เช่น 123456789012345678" value="${data.discordId || ""}" />
         <input type="text" name="name" placeholder="ชื่อแสดงผล" value="${data.name || ""}" />
@@ -205,7 +218,7 @@ class ReactiveConfigMenu extends FormApplication {
           <button type="button" class="pick-file" data-target="idleImg" title="เลือกไฟล์"><i class="fas fa-file-import"></i></button>
         </div>
         <div class="reactive-file-group">
-          <input type="text" name="talkingImg" placeholder="path/talk.png (ไม่ใส่ก็ได้)" value="${data.talkingImg || ""}" />
+          <input type="text" name="talkingImg" placeholder="path/talk.png" value="${data.talkingImg || ""}" />
           <button type="button" class="pick-file" data-target="talkingImg" title="เลือกไฟล์"><i class="fas fa-file-import"></i></button>
         </div>
         <button type="button" class="remove-row" title="ลบแถว"><i class="fas fa-trash"></i></button>
@@ -215,7 +228,7 @@ class ReactiveConfigMenu extends FormApplication {
         btn.addEventListener("click", () => {
           const targetName = btn.dataset.target;
           const input = row.querySelector(`input[name="${targetName}"]`);
-          new FilePicker({
+          new FoundryFilePicker({
             type: "image",
             current: input.value,
             callback: (path) => { input.value = path; }
@@ -228,17 +241,20 @@ class ReactiveConfigMenu extends FormApplication {
     };
 
     mappings.forEach(m => addRow(m));
-    form.querySelector("#add-reactive-row").addEventListener("click", () => addRow());
+    wrapper.querySelector("#add-reactive-row").addEventListener("click", () => addRow());
 
-    return $(form);
+    return wrapper;
   }
 
-  async _updateObject(event, formData) {
-    const rows = this.element[0].querySelectorAll(".reactive-config-row");
+  _replaceHTML(result, content) {
+    content.replaceChildren(result);
+  }
+
+  static async onSubmit(event, form) {
+    const rows = form.querySelectorAll(".reactive-data-row");
     const newMappings = [];
 
-    rows.forEach((row, index) => {
-      if (index === 0) return; // ข้ามแถวหัวตาราง
+    rows.forEach((row) => {
       const discordId = row.querySelector('input[name="discordId"]').value.trim();
       const name = row.querySelector('input[name="name"]').value.trim();
       const idleImg = row.querySelector('input[name="idleImg"]').value.trim();
