@@ -19,8 +19,8 @@
 }
 
 #discord-reactive-overlay .reactive-portrait-card img {
-  width: 110px;
-  height: 110px;
+  width: var(--reactive-portrait-width, 110px);
+  height: var(--reactive-portrait-height, 110px);
   object-fit: contain;
   border: none;
   border-radius: 8px;
@@ -72,5 +72,22 @@
 #discord-reactive-config .reactive-config-footer {
   display: flex;
   justify-content: space-between;
+  margin-top: 12px;
+}
+
+#discord-reactive-layout-config .reactive-layout-config {
+  padding: 12px;
+}
+
+#discord-reactive-layout-config .reactive-layout-fields {
+  display: grid;
+  grid-template-columns: 1fr 100px;
+  gap: 8px;
+  align-items: center;
+}
+
+#discord-reactive-layout-config .reactive-layout-footer {
+  display: flex;
+  justify-content: flex-end;
   margin-top: 12px;
 }
